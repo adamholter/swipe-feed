@@ -517,6 +517,7 @@ async function serveMedia(request, env, key) {
 // With ACCESS_TEAM_DOMAIN and ACCESS_AUD set, cloudflare-access mode also checks the signed Cf-Access-Jwt-Assertion
 // and reads the email from it, so a request that skips Access (a forged header on workers.dev, say) is refused.
 async function ownerAllowed(request, env) {
+  if (env.AUTH_MODE === 'password') return sessionValid(request, env);
   const h = env.AUTH_MODE === 'sites' ? 'oai-authenticated-user-email' : 'cf-access-authenticated-user-email';
   const who = (env.AUTH_MODE === 'cloudflare-access' && env.ACCESS_AUD ? await accessEmail(request, env) : request.headers.get(h) || '').toLowerCase();
   return !!who && (!env.OWNER_EMAIL || who === String(env.OWNER_EMAIL).toLowerCase());
@@ -539,6 +540,48 @@ async function accessEmail(request, env) {
     return ok ? String(claims.email || '') : '';
   } catch { return ''; }
 }
+// AUTH_MODE=password: one password (the OWNER_PASSWORD secret) signs you in on any device. A good password gets a
+// 30-day HttpOnly cookie, `<expiry>.<HMAC of the expiry keyed by the password>`, so changing the password signs everyone out.
+const SESSION_DAYS = 30, enc = new TextEncoder();
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+async function hmac(secret, msg) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
+}
+// Compares two strings in time that doesn't depend on where they differ, by comparing their SHA-256 digests.
+async function sameText(a, b) {
+  const [x, y] = await Promise.all([a, b].map(v => crypto.subtle.digest('SHA-256', enc.encode(String(v)))));
+  const u = new Uint8Array(x), w = new Uint8Array(y); let d = 0;
+  for (let i = 0; i < u.length; i++) d |= u[i] ^ w[i];
+  return d === 0;
+}
+async function sessionValid(request, env) {
+  if (!env.OWNER_PASSWORD) return false;
+  const c = (request.headers.get('cookie') || '').match(/(?:^|;\s*)sf_session=(\d+)\.([0-9a-f]{64})/);
+  if (!c || +c[1] < Date.now()) return false;
+  return sameText(c[2], await hmac(env.OWNER_PASSWORD, 'session:' + c[1]));
+}
+async function login(request, env) {
+  if (!env.OWNER_PASSWORD || String(env.OWNER_PASSWORD).length < 16) return bad('Set an OWNER_PASSWORD secret of 16 or more characters. See docs/hosting.md.', 503);
+  const b = await body(request);
+  if (!(await sameText(b.password || '', env.OWNER_PASSWORD))) { await new Promise(r => setTimeout(r, 800)); return bad('wrong password', 401); }
+  const exp = Date.now() + SESSION_DAYS * 864e5;
+  return new Response(JSON.stringify({ok: true}), {headers: {'content-type': 'application/json', 'cache-control': 'no-store',
+    'set-cookie': `sf_session=${exp}.${await hmac(env.OWNER_PASSWORD, 'session:' + exp)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`}});
+}
+const LOGOUT_COOKIE = 'sf_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax';
+const LOGIN_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a"><link rel="manifest" href="/manifest.webmanifest"><title>Swipe Feed</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#0a0a0a;color:#fff;font:16px system-ui,-apple-system,sans-serif}
+form{width:min(340px,calc(100% - 32px));display:grid;gap:12px}h1{font-size:20px;margin:0 0 4px}
+input{width:100%;padding:15px;border:0;outline:0;border-radius:14px;background:#1a1a1a;color:#fff;font:inherit}
+button{padding:15px;border:0;outline:0;border-radius:14px;background:#fff;color:#0a0a0a;font:600 16px system-ui,sans-serif}button:disabled{opacity:.4}
+p{margin:0;min-height:20px;color:#ff6b6b;font-size:14px}</style></head><body>
+<form id="f"><h1>Swipe Feed</h1><input id="pw" type="password" autocomplete="current-password" placeholder="Password" autofocus required><button id="go">Sign in</button><p id="err"></p></form>
+<script>f.onsubmit=async e=>{e.preventDefault();go.disabled=true;err.textContent='';
+try{const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:pw.value})});
+if(r.ok)return location.replace('/');err.textContent=(await r.json().catch(()=>({}))).error||'Sign in failed'}catch{err.textContent='No connection'}go.disabled=false}</script></body></html>`;
+
 function agentAllowed(request, env) {
   if (env.AUTH_MODE === 'sites') return true; // Sites only lets this through for the signed-in owner or the service token
   return !!env.AGENT_TOKEN && request.headers.get('authorization') === `Bearer ${env.AGENT_TOKEN}`;
@@ -580,7 +623,12 @@ export default {
     if (!env.BUCKET && env.MEDIA) env = {...env, BUCKET: kvBucket(env.MEDIA)};
     const url = new URL(request.url), p = url.pathname, m = request.method;
     try {
-      if (!['sites', 'cloudflare-access'].includes(env.AUTH_MODE)) return bad('Set AUTH_MODE to sites or cloudflare-access. See docs/hosting.md.', 503);
+      if (!['sites', 'cloudflare-access', 'password'].includes(env.AUTH_MODE)) return bad('Set AUTH_MODE to sites, cloudflare-access or password. See docs/hosting.md.', 503);
+      if (env.AUTH_MODE === 'password') {
+        if (p === '/api/login' && m === 'POST') return login(request, env);
+        if (p === '/api/logout' && m === 'POST') return new Response('{"ok":true}', {headers: {'content-type': 'application/json', 'set-cookie': LOGOUT_COOKIE}});
+        if ((p === '/' || p === '/index.html') && !(await sessionValid(request, env))) return new Response(LOGIN_HTML, {headers: {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store'}});
+      }
       if (p.startsWith('/m/') && m === 'GET' && !(await ownerAllowed(request, env)) && !agentAllowed(request, env)) return bad('sign in required', 401);
       if (p.startsWith('/m/') && m === 'GET') return serveMedia(request, env, decodeURIComponent(p.slice(3)));
 
@@ -639,7 +687,7 @@ export default {
       if (p === '/manifest.webmanifest') return json({name: 'Swipe Feed', short_name: 'Feed', start_url: '/', display: 'standalone', background_color: '#0a0a0a', theme_color: '#0a0a0a'});
 
       if (p.startsWith('/api/')) {
-        if (!(await ownerAllowed(request, env))) return bad('sign in required', 401);
+        if (!(await ownerAllowed(request, env))) { const r = bad('sign in required', 401); if (env.AUTH_MODE === 'password') r.headers.set('x-sign-in', '/'); return r; }
         if (p === '/api/settings' && m === 'POST') {
           const b = await body(request);
           if (b.postHold === undefined && b.postHoldMin === undefined) return bad('postHold or postHoldMin required');

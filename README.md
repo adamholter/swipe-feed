@@ -126,6 +126,7 @@ node test/worker.test.mjs    # the Worker on an in-memory database, in both AUTH
 node test/agent.test.mjs     # post hold timing and stopping a run
 node test/access.test.mjs   # the Cloudflare Access token check
 node test/manual.test.mjs   # KV media storage and MANUAL_POST
+node test/password.test.mjs # AUTH_MODE=password sign-in
 node test/ui.test.mjs        # headless browser checks; needs Playwright (npm i -D playwright, or set PLAYWRIGHT=/path/to/playwright/index.mjs)
 ```
 

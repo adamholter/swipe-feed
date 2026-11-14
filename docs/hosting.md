@@ -23,8 +23,17 @@ The Worker refuses to run until `AUTH_MODE` is set, because it trusts identity h
 |---|---|---|
 | `sites` | ChatGPT Sites' signed-in owner header | Sites service token, checked by Sites |
 | `cloudflare-access` | Cloudflare Access's email header | `Authorization: Bearer AGENT_TOKEN` |
+| `password` | The Worker's own sign-in cookie, from `OWNER_PASSWORD` | `Authorization: Bearer AGENT_TOKEN` |
 
 Media under `/m/` needs the same auth.
+
+## Option C: Cloudflare Workers with a password
+
+No Cloudflare Access (and no payment card). The Worker shows its own sign-in page, and one password works on every device you use.
+
+1. Follow Option B's steps 1 to 3, with `AUTH_MODE = "password"` in `wrangler.toml`.
+2. `wrangler secret put OWNER_PASSWORD` with a password of 16 or more characters. A correct password gets a 30-day cookie; changing the password signs every device out.
+3. In `.env`, set `AUTH_MODE=password` and `FEED_TOKEN` to the same value as the Worker's `AGENT_TOKEN`.
 
 ## Option A: ChatGPT Sites
 
