@@ -8,7 +8,7 @@ export const FEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 // True when the module at `url` is the script node was started with. Works with Windows paths too.
 export const isMain = url => !!process.argv[1] && url === pathToFileURL(path.resolve(process.argv[1])).href;
 for (const line of (fs.existsSync(path.join(FEED, '.env')) ? fs.readFileSync(path.join(FEED, '.env'), 'utf8') : '').split('\n')) {
-  const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/); if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  const m = line.match(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/); if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
 }
 export const PIECES = path.resolve(FEED, process.env.PIECES_DIR || 'pieces');
 const HOME = os.homedir();
