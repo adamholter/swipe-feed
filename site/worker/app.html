@@ -88,6 +88,8 @@ textarea:focus{border-color:#3a3a3a}
 input[type=datetime-local]{width:100%;margin-top:10px;background:#0d0d0d;border:1px solid #262626;border-radius:12px;color:var(--fg);font:inherit;padding:12px;color-scheme:dark}
 .primary{width:100%;margin-top:14px;padding:15px;border-radius:14px;background:var(--fg);color:#0a0a0a;font-weight:600;font-size:16px}
 .primary:disabled{opacity:.4}
+.seg[hidden],.manual[hidden]{display:none}
+.manual{display:flex;gap:10px;margin-top:12px}.manual .pill{flex:1;border:0;background:#1a1a1a}
 .stepper{display:flex;align-items:center;gap:14px;margin-top:14px;color:var(--mu);font-size:15px}
 .stepper b{color:var(--fg);font-size:20px;min-width:28px;text-align:center}
 .stepper button{width:38px;height:38px;border-radius:19px;border:1px solid #2a2a2a;font-size:20px;color:var(--fg)}
@@ -226,6 +228,7 @@ body.grid footer,body.grid .hint{display:none}
     <div class="qprev" id="pQPrev" hidden></div></div>
   <div class="seg" id="pWhen"><button data-w="now" class="on">Now</button><button data-w="later">Schedule</button></div>
   <input type="datetime-local" id="pAt" hidden>
+  <div class="manual" id="pManual" hidden><button class="pill" id="pCopy">Copy caption</button><button class="pill" id="pShare">Share video</button></div>
   <button class="primary" id="pGo">Post now</button>
 </section>
 <section class="sheet" id="shEdit">
@@ -314,6 +317,8 @@ async function load() {
   } catch (e) { if (e.message !== 'sign in') toast(e.message); }
 }
 let POST_HOLD = true, HOLD_MIN = 30, holdMinDirty = false, CAP_MAX = 25000;
+// MANUAL: the Worker's MANUAL_POST=1. The post sheet then helps you post it yourself (copy, share) and marks it posted.
+let MANUAL = false;
 const HOLD_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const fmtMin = m => m >= 60 && m % 60 === 0 ? (m / 60) + ' h' : m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min';
 function showHold() {
@@ -324,6 +329,7 @@ function showHold() {
 function showStatus(d) {
   if (typeof d.postHold === 'boolean') POST_HOLD = d.postHold;
   if (d.captionMax > 0) CAP_MAX = d.captionMax;
+  if (typeof d.manualPost === 'boolean') MANUAL = d.manualPost;
   if (typeof d.postHoldMin === 'number' && !holdMinDirty) HOLD_MIN = d.postHoldMin;
   showHold();
   const stale = !d.agent || Date.now() - new Date(d.agent.at) > 10 * 60000;
@@ -674,6 +680,7 @@ function updPostBtn() {
   $('#pCount').textContent = n > 280 ? `${n} chars` : ''; $('#pCount').classList.toggle('over', n > CAP_MAX);
   const qv = $('#pQuote').value.trim(), qok = !qv || X_POST.test(qv);
   $('#pGo').disabled = !n || n > CAP_MAX || !qok || (when === 'later' && !$('#pAt').value);
+  if (MANUAL) { $('#pGo').textContent = 'Mark as posted'; return; }
   $('#pGo').textContent = when === 'later' && $('#pAt').value ? 'Schedule for ' + fmtTime(new Date($('#pAt').value).toISOString()) : (qv && qok ? 'Quote post now' : 'Post now');
 }
 document.querySelectorAll('#pWhen button').forEach(b => b.onclick = () => setWhen(b.dataset.w));
@@ -696,12 +703,44 @@ function openPost() {
   $('#pChips').innerHTML = opts.length ? opts.map((o, i) => `<button class="chip" data-i="${i}">${esc(o)}</button>`).join('') : '';
   $('#pChips').querySelectorAll('.chip').forEach(b => b.onclick = () => { $('#pCap').value = opts[+b.dataset.i]; updPostBtn(); });
   $('#pQuote').value = it.quote?.url || ''; drawQuote(it);
-  setWhen('now'); openSheet('#shPost');
+  setWhen('now');
+  $('#pWhen').hidden = MANUAL; $('#pManual').hidden = !MANUAL;
+  if (MANUAL) prepShare(it);
+  updPostBtn(); openSheet('#shPost');
 }
+// Manual posting. The media file is fetched when the sheet opens, because phones only allow the share sheet
+// straight from a tap, with no network wait in between.
+let shareFile = null;
+async function prepShare(it) {
+  shareFile = null; const b = $('#pShare'); b.textContent = it.kind === 'video' ? 'Share video' : 'Share image'; b.disabled = true;
+  try {
+    const blob = await (await fetch(it.media)).blob(), ext = (it.media.split('?')[0].split('.').pop() || 'mp4').toLowerCase();
+    if (ITEMS[idx] !== it) return;
+    shareFile = new File([blob], `${(it.title || 'post').replace(/[^\w-]+/g, '-').slice(0, 40) || 'post'}.${ext}`, {type: blob.type});
+  } catch { shareFile = null; }
+  b.disabled = false;
+}
+const manualCaption = () => { const c = $('#pCap').value.trim(), q = $('#pQuote').value.trim(); return q && X_POST.test(q) ? `${c}
+${q}` : c; };
+$('#pCopy').onclick = async () => { try { await navigator.clipboard.writeText(manualCaption()); toast('Caption copied'); } catch { toast('Could not copy. Select the caption and copy it'); } };
+$('#pShare').onclick = async () => {
+  const it = ITEMS[idx]; if (!it) return;
+  if (shareFile && navigator.canShare?.({files: [shareFile]})) {
+    try { await navigator.share({files: [shareFile]}); } catch (e) { if (e.name !== 'AbortError') toast(e.message); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = shareFile ? URL.createObjectURL(shareFile) : it.media; a.download = shareFile?.name || '';
+  document.body.append(a); a.click(); a.remove();
+};
 $('#pGo').onclick = async () => {
   const it = ITEMS[idx]; if (!it) return;
   const caption = $('#pCap').value.trim(), scheduleAt = when === 'later' ? new Date($('#pAt').value).toISOString() : null;
   $('#pGo').disabled = true;
+  if (MANUAL) {
+    try { await api('/api/decide', {id: it.id, action: 'posted', caption}); closeSheet(true); advance(1); toast('Marked as posted', () => undoPost(it, caption), 8000); refreshDot(); }
+    catch (e) { toast(e.message); $('#pGo').disabled = false; }
+    return;
+  }
   try {
     await api('/api/decide', {id: it.id, action: 'post', caption, scheduleAt, quoteUrl: $('#pQuote').value.trim() || null});
     closeSheet(true); advance(1);

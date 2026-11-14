@@ -25,7 +25,7 @@ async function open(browser, ctxOpts, state) {
     const u = new URL(r.request().url()), body = r.request().postDataJSON?.() ?? null;
     const json = o => r.fulfill({contentType: 'application/json', body: JSON.stringify(o)});
     if (u.pathname === '/') return r.fulfill({contentType: 'text/html', body: html});
-    if (u.pathname === '/api/feed') return json({items: state.items, agent: {at: new Date().toISOString()}, open: 0, failed: 0, postHold: state.postHold, postHoldMin: state.postHoldMin, captionMax: state.captionMax || 25000});
+    if (u.pathname === '/api/feed') return json({items: state.items, agent: {at: new Date().toISOString()}, open: 0, failed: 0, postHold: state.postHold, postHoldMin: state.postHoldMin, captionMax: state.captionMax || 25000, manualPost: !!state.manualPost});
     if (u.pathname === '/api/pulse') return json({feed: state.sig, reqs: 1, agent: {at: new Date().toISOString()}, open: 0, failed: 0});
     if (u.pathname === '/api/activity') return json({requests: state.activity || [], agent: {at: new Date().toISOString()}});
     if (u.pathname.startsWith('/api/')) {
@@ -181,6 +181,23 @@ for (const [name, opts] of [['phone', PHONE], ['desktop', DESKTOP]]) {
   await r2.p.fill('#pCap', 'x'.repeat(281)); await r2.p.waitForTimeout(100);
   ok(await r2.p.locator('#pGo').isDisabled(), 'CAPTION_MAX=280: 281 characters blocked');
   await r2.p.close();
+}
+// ---- manual posting (MANUAL_POST=1) ----
+{
+  const st = server(); st.manualPost = true;
+  const {p, errs, ctx} = await open(b, PHONE, st);
+  await p.click('#fGo'); await p.waitForTimeout(500);
+  ok(await p.locator('#pManual').isVisible() && !(await p.locator('#pWhen').isVisible()), 'manual: copy and share shown, schedule hidden');
+  ok((await p.locator('#pGo').innerText()) === 'Mark as posted', 'manual: main button marks as posted');
+  ok(!(await p.locator('#pShare').isDisabled()), 'manual: share button ready once the media is fetched');
+  // the test page is plain http, where browsers leave out navigator.clipboard, so a stub records what is copied
+  await p.evaluate(() => Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { window.__copied = t; }}}));
+  await p.click('#pCopy'); await p.waitForTimeout(200);
+  ok((await p.evaluate(() => window.__copied || '')).startsWith('Caption for piece 17'), 'manual: caption copied');
+  await p.click('#pGo'); await p.waitForTimeout(500);
+  ok(st.calls.at(-1)[0] === '/api/decide' && st.calls.at(-1)[1].action === 'posted' && st.calls.at(-1)[1].id === 'i17', 'manual: recorded as posted, no post request');
+  ok(!errs.length, 'manual: no page errors ' + errs.join(' | '));
+  await ctx.close();
 }
 // ---- wide layout ----
 for (const [name, opts] of [['wide', {viewport: {width: 1920, height: 1080}}], ['phone', PHONE]]) {

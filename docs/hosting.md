@@ -11,6 +11,10 @@ Migrations are in `site/drizzle/`. Apply new ones when you update: `0003_threads
 
 Optional setting: `CAPTION_MAX`, the longest caption the app accepts. The default is 25,000, X Premium's limit. Set it to 280 for an account without Premium. The post sheet shows a count past 280 either way.
 
+Without R2 (some accounts need a payment method to turn it on), bind a Workers KV namespace as `MEDIA` and leave `BUCKET` out. The Worker then keeps media in KV, which holds files up to 25 MB each.
+
+Optional setting: `MANUAL_POST=1`, for when you post to X yourself. Swiping right then opens a sheet with Copy caption, Share video (the phone's share sheet, so you can send it straight to the X app or save it) and Mark as posted. No post request reaches the agent.
+
 ## Auth
 
 The Worker refuses to run until `AUTH_MODE` is set, because it trusts identity headers from the platform in front of it. **Without that platform in front, anyone could fake those headers.** Set `OWNER_EMAIL` as well.

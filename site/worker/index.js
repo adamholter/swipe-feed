@@ -349,6 +349,12 @@ async function decide(env, b) {
     await env.DB.prepare(`INSERT OR REPLACE INTO decisions (item_id, status, note, version, request_id, updated_at) VALUES (?, 'edit', ?, ?, ?, ?)`).bind(item.id, note, item.version, rid, t).run();
     return json({ok: true, requestId: rid});
   }
+  // MANUAL_POST: you post it yourself from the app's share sheet, then mark it. Nothing is queued for the agent.
+  if (b.action === 'posted') {
+    const caption = String(b.caption || '').trim().slice(0, capMax(env));
+    await env.DB.prepare(`INSERT OR REPLACE INTO decisions (item_id, status, caption, version, updated_at) VALUES (?, 'posted', ?, ?, ?)`).bind(item.id, caption, item.version, t).run();
+    return json({ok: true});
+  }
   if (b.action === 'post') {
     const caption = String(b.caption || '').trim();
     if (!caption) return bad('caption is empty');
@@ -538,8 +544,40 @@ function agentAllowed(request, env) {
   return !!env.AGENT_TOKEN && request.headers.get('authorization') === `Bearer ${env.AGENT_TOKEN}`;
 }
 
+// Workers KV stand-in for the few R2 calls this Worker makes, for an account without R2: bind a KV namespace as MEDIA
+// and leave BUCKET out. KV holds values up to 25 MiB, enough for short demo videos. Supports byte ranges and If-None-Match.
+const KV_MAX = 25 * 1024 * 1024;
+function kvBucket(kv) {
+  return {
+    async put(key, value, {httpMetadata} = {}) {
+      const buf = value instanceof ArrayBuffer || ArrayBuffer.isView(value) ? value : await new Response(value).arrayBuffer();
+      if (buf.byteLength > KV_MAX) throw new Error('media is over 25 MB, the most KV storage holds');
+      await kv.put(key, buf, {metadata: {ct: httpMetadata?.contentType || 'application/octet-stream'}});
+    },
+    async get(key, {range, onlyIf} = {}) {
+      const {value, metadata} = await kv.getWithMetadata(key, 'arrayBuffer');
+      if (!value) return null;
+      const size = value.byteLength, httpEtag = `"${key.replace(/[^\w.\-\/]/g, '')}-${size}"`;
+      const obj = {size, httpEtag, writeHttpMetadata: h => h.set('content-type', metadata?.ct || 'application/octet-stream')};
+      if (onlyIf?.get?.('if-none-match') === httpEtag) return obj; // no body: the caller answers 304
+      const r = /^bytes=(\d*)-(\d*)$/.exec(range?.get?.('range') || '');
+      if (r && (r[1] || r[2])) {
+        const offset = r[1] ? Math.min(+r[1], size - 1) : Math.max(0, size - +r[2]);
+        const end = r[1] && r[2] ? Math.min(+r[2], size - 1) : size - 1;
+        return {...obj, range: {offset, length: end - offset + 1}, body: value.slice(offset, end + 1)};
+      }
+      return {...obj, body: value};
+    },
+    async list({cursor, limit} = {}) {
+      const l = await kv.list({cursor: cursor || undefined, limit});
+      return {objects: l.keys.map(k => ({key: k.name})), truncated: !l.list_complete, cursor: l.cursor};
+    },
+  };
+}
+
 export default {
   async fetch(request, env) {
+    if (!env.BUCKET && env.MEDIA) env = {...env, BUCKET: kvBucket(env.MEDIA)};
     const url = new URL(request.url), p = url.pathname, m = request.method;
     try {
       if (!['sites', 'cloudflare-access'].includes(env.AUTH_MODE)) return bad('Set AUTH_MODE to sites or cloudflare-access. See docs/hosting.md.', 503);
@@ -614,7 +652,7 @@ export default {
         if (p === '/api/feed' && m === 'GET') {
           const [items, agent, open] = await Promise.all([feed(env), agentSeen(env),
             env.DB.prepare(`SELECT COUNT(*) AS n, SUM(status = 'failed') AS f FROM requests WHERE status NOT IN ('done', 'posted', 'canceled')`).first()]);
-          return json({items, agent, open: open?.n || 0, failed: open?.f || 0, postHold: await postHoldOn(env), postHoldMin: await postHoldMin(env), captionMax: capMax(env)});
+          return json({items, agent, open: open?.n || 0, failed: open?.f || 0, postHold: await postHoldOn(env), postHoldMin: await postHoldMin(env), captionMax: capMax(env), manualPost: env.MANUAL_POST === '1'});
         }
         // Cheap change check the open app polls every few seconds; it fetches /api/feed only when feed changes.
         if (p === '/api/pulse' && m === 'GET') {
