@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { api, log, PIECES } from './lib.mjs';
+import { api, isMain, log, PIECES } from './lib.mjs';
 const safe = s => String(s).replace(/[^\w.\-]/g, '_');
 const TYPES = {mp4: 'video/mp4', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp'};
 function thumbOf(media, kind) {
@@ -37,4 +37,4 @@ export async function sync({quiet} = {}) {
   if (!quiet || added || updated || uploaded) log('sync', res);
   return res;
 }
-if (import.meta.url === `file://${process.argv[1]}`) sync().then(r => console.log(JSON.stringify(r))).catch(e => { console.error('sync failed:', e.message); process.exit(1); });
+if (isMain(import.meta.url)) sync().then(r => console.log(JSON.stringify(r))).catch(e => { console.error('sync failed:', e.message); process.exit(1); });

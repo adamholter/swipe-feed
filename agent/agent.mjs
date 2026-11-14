@@ -11,6 +11,10 @@ import { sync } from './sync.mjs';
 import { holdOn, holdUntil, slots, timelineLast, readHeld, writeHeld, gapFrom, planHeld, adoptMoved } from './post-hold.mjs';
 const OWN_POST = new RegExp('^https://(?:x|twitter)\\.com/' + X_HANDLE + '/status/\\d+$', 'i'); // links the poster reports are trusted only when they are this account's posts
 const TICK = 10000, SYNC_EVERY = 10 * 60000;
+// The X poster (post-x.mjs) drives Chrome with AppleScript, so it only runs on a Mac. Elsewhere, posts stay queued in the app
+// and nothing is claimed, until a poster for that platform exists and POSTER=1 is set in .env.
+const POSTER = process.platform === 'darwin' || process.env.POSTER === '1';
+let posterNoted = false;
 let lastSync = 0, busy = '', posting = null;
 
 async function localMedia(itemId) {
@@ -287,6 +291,7 @@ async function tick() {
     } catch (e) { log('hold plan error', e.message); holding = false; } // fail open: a broken check must never block a post
   }
   for (const r of pending) {
+    if (isPost(r) && !POSTER) { if (!posterNoted) { posterNoted = true; log('posting is off on this platform: post requests stay queued'); } continue; }
     if (isPost(r) && (posting || holding)) continue;
     if (!(await api('/api/agent/claim', {method: 'POST', body: {id: r.id}})).ok) continue;
     if (r.kind === 'post' || r.kind === 'thread') { startPost(r, 1); continue; }

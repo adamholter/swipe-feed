@@ -1,13 +1,20 @@
 // Shared helpers: config from .env in the repo root, Site API calls, a child-process runner.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-export const FEED = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+import { fileURLToPath, pathToFileURL } from 'node:url';
+export const FEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// True when the module at `url` is the script node was started with. Works with Windows paths too.
+export const isMain = url => !!process.argv[1] && url === pathToFileURL(path.resolve(process.argv[1])).href;
 for (const line of (fs.existsSync(path.join(FEED, '.env')) ? fs.readFileSync(path.join(FEED, '.env'), 'utf8') : '').split('\n')) {
   const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/); if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
 }
 export const PIECES = path.resolve(FEED, process.env.PIECES_DIR || 'pieces');
-export const LOG_DIR = path.resolve((process.env.LOG_DIR || path.join(process.env.HOME, 'Library/Logs/swipe-feed')).replace(/^~/, process.env.HOME));
+const HOME = os.homedir();
+// Default log folder: ~/Library/Logs/swipe-feed on a Mac, %LOCALAPPDATA%\swipe-feed\logs on Windows.
+const DEFAULT_LOG_DIR = process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || HOME, 'swipe-feed', 'logs') : path.join(HOME, 'Library/Logs/swipe-feed');
+export const LOG_DIR = path.resolve((process.env.LOG_DIR || DEFAULT_LOG_DIR).replace(/^~/, HOME));
 fs.mkdirSync(LOG_DIR, {recursive: true});
 export const X_HANDLE = process.env.X_HANDLE || '';
 export const POST_MODEL = process.env.POST_MODEL || 'gpt-6.1-terra';
@@ -32,7 +39,7 @@ export async function api(p, {method = 'GET', body, raw, headers = {}, timeout =
 // run a command with a hard timeout, resolving {code, out}
 export function run(cmd, args, {timeoutMs = 15 * 60000, cwd, input, onSpawn} = {}) {
   return new Promise(res => {
-    const ch = spawn(cmd, args, {cwd, stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'], env: {...process.env, PATH: `/opt/homebrew/bin:${process.env.HOME}/.local/bin:/usr/local/bin:${process.env.PATH}`}});
+    const ch = spawn(cmd, args, {cwd, stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'], env: process.platform === 'win32' ? process.env : {...process.env, PATH: `/opt/homebrew/bin:${HOME}/.local/bin:/usr/local/bin:${process.env.PATH}`}});
     onSpawn?.(ch);
     let out = ''; ch.stdout.on('data', d => out += d); ch.stderr.on('data', d => out += d);
     if (input) { ch.stdin.write(input); ch.stdin.end(); }

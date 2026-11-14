@@ -3,7 +3,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+import { fileURLToPath, pathToFileURL } from 'node:url';
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const OWNER = 'owner@example.com', TOKEN = 'test-agent-token';
 
 export function makeEnv(authMode, {migrations = 99, vars = {}} = {}) {
@@ -32,7 +33,7 @@ export const agentHeaders = mode => mode === 'sites' ? {'oai-authenticated-user-
 export async function loadWorker() {
   const f = path.join(ROOT, 'site/dist/server/index.js');
   if (!fs.existsSync(f)) throw new Error('Build the site first: cd site && npm run build');
-  return (await import(f + '?t=' + Date.now() + Math.random())).default; // a fresh module each time, so its cached schema checks don't carry over
+  return (await import(pathToFileURL(f).href + '?t=' + Date.now() + Math.random())).default; // a fresh module each time, so its cached schema checks don't carry over
 }
 
 export function caller(worker, env, mode) {
