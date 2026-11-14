@@ -508,10 +508,30 @@ async function serveMedia(request, env, key) {
 // Auth. sites: ChatGPT Sites vouches for the owner and for its service token before the request gets here.
 // cloudflare-access: Cloudflare Access must protect the site except /api/agent/*, which uses AGENT_TOKEN.
 // Either way, set OWNER_EMAIL so only you pass. Trusting these headers without the platform in front would let anyone in.
-function ownerAllowed(request, env) {
+// With ACCESS_TEAM_DOMAIN and ACCESS_AUD set, cloudflare-access mode also checks the signed Cf-Access-Jwt-Assertion
+// and reads the email from it, so a request that skips Access (a forged header on workers.dev, say) is refused.
+async function ownerAllowed(request, env) {
   const h = env.AUTH_MODE === 'sites' ? 'oai-authenticated-user-email' : 'cf-access-authenticated-user-email';
-  const who = (request.headers.get(h) || '').toLowerCase();
+  const who = (env.AUTH_MODE === 'cloudflare-access' && env.ACCESS_AUD ? await accessEmail(request, env) : request.headers.get(h) || '').toLowerCase();
   return !!who && (!env.OWNER_EMAIL || who === String(env.OWNER_EMAIL).toLowerCase());
+}
+const b64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+let accessCerts = null; // {keys, at}: the team's signing keys, refetched hourly or when a key id is unknown
+// Returns the email in a valid Access token for this app, or '' when the token is missing, expired, for another app or badly signed.
+async function accessEmail(request, env) {
+  try {
+    const [h64, p64, s64] = (request.headers.get('cf-access-jwt-assertion') || '').split('.');
+    if (!s64) return '';
+    const head = JSON.parse(new TextDecoder().decode(b64url(h64))), claims = JSON.parse(new TextDecoder().decode(b64url(p64)));
+    const team = `https://${String(env.ACCESS_TEAM_DOMAIN).replace(/^https?:\/\//, '').replace(/\/$/, '')}`;
+    if (head.alg !== 'RS256' || claims.iss !== team || !(Array.isArray(claims.aud) ? claims.aud : [claims.aud]).includes(env.ACCESS_AUD) || !(claims.exp * 1000 > Date.now())) return '';
+    const find = () => accessCerts?.keys.find(k => k.kid === head.kid);
+    if (!find() || Date.now() - accessCerts.at > 3600e3) accessCerts = {keys: (await (await fetch(`${team}/cdn-cgi/access/certs`)).json()).keys || [], at: Date.now()};
+    const jwk = find(); if (!jwk) return '';
+    const key = await crypto.subtle.importKey('jwk', jwk, {name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256'}, false, ['verify']);
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64url(s64), new TextEncoder().encode(`${h64}.${p64}`));
+    return ok ? String(claims.email || '') : '';
+  } catch { return ''; }
 }
 function agentAllowed(request, env) {
   if (env.AUTH_MODE === 'sites') return true; // Sites only lets this through for the signed-in owner or the service token
@@ -523,7 +543,7 @@ export default {
     const url = new URL(request.url), p = url.pathname, m = request.method;
     try {
       if (!['sites', 'cloudflare-access'].includes(env.AUTH_MODE)) return bad('Set AUTH_MODE to sites or cloudflare-access. See docs/hosting.md.', 503);
-      if (p.startsWith('/m/') && m === 'GET' && !ownerAllowed(request, env) && !agentAllowed(request, env)) return bad('sign in required', 401);
+      if (p.startsWith('/m/') && m === 'GET' && !(await ownerAllowed(request, env)) && !agentAllowed(request, env)) return bad('sign in required', 401);
       if (p.startsWith('/m/') && m === 'GET') return serveMedia(request, env, decodeURIComponent(p.slice(3)));
 
       if (p.startsWith('/api/agent/')) {
@@ -581,7 +601,7 @@ export default {
       if (p === '/manifest.webmanifest') return json({name: 'Swipe Feed', short_name: 'Feed', start_url: '/', display: 'standalone', background_color: '#0a0a0a', theme_color: '#0a0a0a'});
 
       if (p.startsWith('/api/')) {
-        if (!ownerAllowed(request, env)) return bad('sign in required', 401);
+        if (!(await ownerAllowed(request, env))) return bad('sign in required', 401);
         if (p === '/api/settings' && m === 'POST') {
           const b = await body(request);
           if (b.postHold === undefined && b.postHoldMin === undefined) return bad('postHold or postHoldMin required');

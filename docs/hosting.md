@@ -33,5 +33,6 @@ Copy `site/.openai/hosting.example.json` to `hosting.json`, then deploy with the
 3. Build and `wrangler deploy`.
 4. **Protect the hostname with Cloudflare Access**, allowing only your email, and add a bypass for `/api/agent/*`.
 5. In `.env`, set `AUTH_MODE=cloudflare-access` and `FEED_TOKEN` to the same token.
+6. Set `ACCESS_TEAM_DOMAIN` (like `yourteam.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's Audience tag) in the Worker's vars. The Worker then checks Access's signed token instead of trusting the email header, so a request that skips Access is refused. Until the real values are in, any placeholder for `ACCESS_AUD` keeps the app locked.
 
 This option has been tested only against a local stand-in for the Worker, not on real Cloudflare or Access. Check that a logged-out browser gets refused before trusting it.

@@ -124,6 +124,7 @@ It needs JDK 17 and the Android SDK (`ANDROID_HOME`). `FEED_URL` falls back to t
 cd site && npm run build && cd ..
 node test/worker.test.mjs    # the Worker on an in-memory database, in both AUTH_MODEs
 node test/agent.test.mjs     # post hold timing and stopping a run
+node test/access.test.mjs   # the Cloudflare Access token check
 node test/ui.test.mjs        # headless browser checks; needs Playwright (npm i -D playwright, or set PLAYWRIGHT=/path/to/playwright/index.mjs)
 ```
 
