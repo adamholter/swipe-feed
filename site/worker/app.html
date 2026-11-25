@@ -536,6 +536,8 @@ function attachDrag(c) {
   let x0 = 0, y0 = 0, dx = 0, dy = 0, on = false, horiz = null, up = false, inMedia = false, id = null;
   c.addEventListener('pointerdown', e => {
     if (e.target.closest('button,a,.more')) return;
+    // 2026-11-25 (Adam): no mouse swiping on desktop. A click-drag is text selection; use the buttons or arrow keys. Touch and pen still swipe.
+    if (e.pointerType === 'mouse') return;
     x0 = e.clientX; y0 = e.clientY; dx = 0; dy = 0; on = true; horiz = null; up = false; id = e.pointerId; inMedia = !!e.target.closest('.media');
   });
   c.addEventListener('pointermove', e => {
