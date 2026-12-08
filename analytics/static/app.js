@@ -65,7 +65,7 @@ function tile(t, b) {   // b: for videos, use the frame from 70% in instead of t
 }
 const mini = t => `<span class="mini" data-post="${t.id}" title="${fv(t.views)} views">${t.thumb ? `<img loading="lazy" src="/thumbs/${t.id}${t.thumb_b ? '_b' : ''}.jpg" alt="">` : `<div class="t">${esc(clean(t.text).slice(0, 90))}</div>`}</span>`;
 const strip = ts => `<div class="strip">${ts.map(mini).join('')}</div>`;
-const mix = (m) => { const n = m.reduce((a, b) => a + b, 0) || 1; return `<div class="mix" title="${m.map((c, i) => `${BUCKETS[i]}: ${c}`).join('  ')}">${m.map((c, i) => c ? `<i style="width:${c / n * 100}%;background:var(--b${i})"></i>` : '').join('')}</div>`; };
+const mix = (m) => { const n = m.reduce((a, b) => a + b, 0) || 1; return `<div class="mix" title="${esc(m.map((c, i) => `${BUCKETS[i]}: ${c}`).join('  '))}">${m.map((c, i) => c ? `<i style="width:${c / n * 100}%;background:var(--b${i})"></i>` : '').join('')}</div>`; };
 const divbar = (e, max = 1) => { const w = Math.min(50, Math.abs(e) / max * 50); return `<div class="div"><b class="${e >= 0 ? 'p' : 'n'}" style="width:${w}%"></b></div>`; };
 const skel = (h = 180) => `<div class="skel" style="height:${h}px"></div>`;
 const empty = (msg = 'No posts match these filters') => `<div class="empty"><i class="ph ph-funnel-x"></i><div>${msg}</div>${S.where ? `<button class="btn" data-clear>Clear filters</button>` : ''}</div>`;
@@ -582,7 +582,7 @@ PAGES.posts = async el => {
   const sorts = [['-views', 'Most views'], ['-lift', 'Highest lift'], ['-ts', 'Newest'], ['ts', 'Oldest'], ['-likes', 'Most likes'], ['-bookmark_rate', 'Bookmark rate'], ['-replies', 'Most replies'], ['views', 'Fewest views']];
   const cols = ['likes', 'bookmarks', 'reposts', 'replies', 'q_format', 'q_topic', 'chars'];
   const vOn = VIEWS.findIndex(v => v[1] === S.where);
-  el.innerHTML = `<div class="views${vOn >= 6 ? ' all' : ''}">${VIEWS.map((v, i) => `<a class="vchip${i === vOn ? ' on' : ''}${i >= 6 ? ' x' : ''}" href="${href('posts', { where: i === vOn ? '' : v[1] }, false)}">${v[0]}</a>`).join('')}<button class="vchip vmore" data-vmore>More<i class="ph ph-caret-down"></i></button></div>
+  el.innerHTML = `<div class="views${vOn >= 6 ? ' all' : ''}">${VIEWS.map((v, i) => `<a class="vchip${i === vOn ? ' on' : ''}${i >= 6 ? ' x' : ''}" href="${esc(href('posts', { where: i === vOn ? '' : v[1] }, false))}">${esc(v[0])}</a>`).join('')}<button class="vchip vmore" data-vmore>More<i class="ph ph-caret-down"></i></button></div>
     <div class="top-row" style="margin-bottom:14px"><span id="pcount" class="mute"></span><span class="spacer"></span>
     <select class="input" id="psort">${sorts.map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <div class="seg"><button data-l="grid" class="${layout === 'grid' ? 'on' : ''}" title="Grid"><i class="ph ph-squares-four"></i></button><button data-l="table" class="${layout === 'table' ? 'on' : ''}" title="Table"><i class="ph ph-rows"></i></button></div></div>
@@ -648,7 +648,7 @@ PAGES.compare = async el => {
   const a = S.p.a ?? PRESETS[0][1], b = S.p.b ?? PRESETS[0][2], scope = S.p.scope || 'content'; el.innerHTML = skel(400);
   let d; try { d = await api('compare', { a, b, scope }); } catch (e) { d = { error: e.message, rows: [], a_top: [], b_top: [], na: 0, nb: 0 }; }
   const max = d3.max(d.rows, r => Math.abs(r.effect)) || 1; const gt = 'minmax(0,1.5fr) minmax(120px,1fr) 70px 70px';
-  el.innerHTML = `<div class="top-row" style="margin-bottom:12px;flex-wrap:wrap"><div class="seg" style="flex-wrap:wrap">${PRESETS.map((p, i) => `<button class="${p[1] === a && p[2] === b ? 'on' : ''}" data-pre="${i}">${p[0]}</button>`).join('')}</div><span class="spacer"></span>
+  el.innerHTML = `<div class="top-row" style="margin-bottom:12px;flex-wrap:wrap"><div class="seg" style="flex-wrap:wrap">${PRESETS.map((p, i) => `<button class="${p[1] === a && p[2] === b ? 'on' : ''}" data-pre="${i}">${esc(p[0])}</button>`).join('')}</div><span class="spacer"></span>
       <div class="seg">${[['content', 'Controls'], ['aftermath', 'Follows reach']].map(([k, l]) => `<button class="${k === scope ? 'on' : ''}" data-scope="${k}">${l}</button>`).join('')}</div></div>
     <div class="grid2" style="margin-bottom:22px">${[['a', 'A', a, d.na, d.a_top], ['b', 'B', b, d.nb, d.b_top]].map(([k, L, v, n, top]) => `<div class="panel pad" style="display:grid;gap:10px"><div class="top-row"><b>${L}</b><input class="input num" data-grp="${k}" value="${esc(v)}" style="flex:1" spellcheck="false" aria-label="Group ${L} filter"><span class="num mute">${n}</span></div>${strip(top.slice(0, 9))}</div>`).join('')}</div>
     ${d.error ? `<div class="err"><i class="ph ph-warning"></i>${esc(d.error)}</div>` : !d.rows.length ? empty('Both groups need at least 4 posts') : `<div class="panel"><div class="r head sig" style="grid-template-columns:${gt};--stick:58px"><span>Signal</span><span style="display:flex;justify-content:space-between"><span>more in B</span><span>more in A</span></span><span class="right">A</span><span class="right">B</span></div>
@@ -866,7 +866,7 @@ async function openPost(id) {
   const own = d.files.filter(f => f.startsWith(id + '_')), qf = q ? d.files.filter(f => f.startsWith(q.id + '_')) : [];
   const kids = d3.group(d.conversation, c => c.reply_to_id);
   const tree = (pid, depth) => (kids.get(pid) || []).sort((a, b) => (b.views || 0) - (a.views || 0)).map(c => `<div class="reply ${c.is_me ? 'me' : ''}" style="margin-left:${Math.min(depth, 4) * 14}px">
-      <div class="who"><b>@${esc(c.handle)}</b><span class="faint num">${c.followers != null ? fv(c.followers) + ' followers' : ''}</span><span class="faint num">${fv(c.views || 0)} views</span>${c.likes ? `<span class="faint num">${c.likes} likes</span>` : ''}${c.kind ? `<span class="kind">${nice(c.kind)}</span>` : ''}</div>
+      <div class="who"><b>@${esc(c.handle)}</b><span class="faint num">${c.followers != null ? fv(c.followers) + ' followers' : ''}</span><span class="faint num">${fv(c.views || 0)} views</span>${c.likes ? `<span class="faint num">${c.likes} likes</span>` : ''}${c.kind ? `<span class="kind">${esc(nice(c.kind))}</span>` : ''}</div>
       <div class="tx">${esc(clean(c.text))}</div></div>${tree(c.id, depth + 1)}`).join('');
   const ex = d.extras || {}; const notes = Object.entries(d.notes || {});
   const M = [['Views', fv(p.views)], ['Lift', flift(r.lift)], ['Likes', fv(p.likes)], ['Reposts', fv(p.reposts)], ['Quotes', fv(p.quotes)], ['Replies', fv(p.replies)], ['Bookmarks', fv(p.bookmarks)], ['Profile visits', fv(r.a_profile_visits)], ['New follows', fv(r.a_new_follows)]].filter(m => m[1] !== '');

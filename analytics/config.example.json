@@ -6,6 +6,7 @@
   "port": 7468,
   "bind": "127.0.0.1",
   "token": "",
+  "hosts": [],
   "cdp": "http://127.0.0.1:9222",
 
   "niche": "home cooking: recipes, technique, kitchen gear and food science",

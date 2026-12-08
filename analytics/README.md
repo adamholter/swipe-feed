@@ -80,7 +80,7 @@ xe --help                        # everything else
 
 ## Open it on your phone
 
-The server listens on 127.0.0.1 by default. To reach it from your phone, set `"bind": "0.0.0.0"` and a long random `"token"` in `config.json`. The first visit then needs `?token=...` once; after that a cookie does it. The Android app in [../android](../android) can carry the token for you.
+The server listens on 127.0.0.1 by default and only answers requests addressed to localhost. To reach it from your phone, set `"bind": "0.0.0.0"` and a long random `"token"` in `config.json`. The first visit then needs `?token=...` once; after that a cookie does it. POSTs from other websites are always refused. The Android app in [../android](../android) can carry the token for you.
 
 ## Files
 

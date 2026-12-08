@@ -71,9 +71,6 @@ public class MainActivity extends Activity {
     super.onCreate(b);
     getWindow().setDecorFitsSystemWindows(false);
     Intent in = getIntent();
-    // Testing only (emulator): adb can point either page somewhere else for one launch.
-    if (in.getStringExtra("feed_url") != null) home[FEED] = in.getStringExtra("feed_url");
-    if (in.getStringExtra("stats_url") != null) home[STATS] = in.getStringExtra("stats_url");
     boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     pageColor[STATS] = night ? 0xff0f0f10 : 0xfff6f6f4;
 

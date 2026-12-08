@@ -1,6 +1,7 @@
 """X analytics server. http://localhost:7468 by default (config.json "port")   UI at /, JSON API under /api (see /api or the Agents page).
 Binds to 127.0.0.1 unless config.json "bind" says otherwise. Set "token" in config.json (or XE_TOKEN) before you open it to other
-devices: every request then needs the token, as ?token=, an "Authorization: Bearer" header or the cookie the ?token= visit sets."""
+devices: every request then needs the token, as ?token=, an "Authorization: Bearer" header or the cookie the ?token= visit sets.
+Without a token it only answers requests addressed to localhost, and POSTs from other sites are refused either way."""
 import http.server, json, os, sqlite3, mimetypes, urllib.parse, re, sys, traceback, gzip, threading, time, subprocess, hmac
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, f'{ROOT}/lib')
@@ -10,19 +11,36 @@ import stats as S, insights as I, feedback as FB
 PORT = CF.PORT; DATA, MEDIA, RAW = CF.DATA, CF.MEDIA, CF.RAW
 TOKEN = os.environ.get('XE_TOKEN') or CF.C.get('token') or ''
 
-def _guard(h):
-    """True when the request was refused (only when a token is configured)."""
+LOCAL = {'localhost', '127.0.0.1', '::1'} | {str(x).lower() for x in CF.C.get('hosts') or []}
+
+def _refuse(h, code, msg):
+    body = json.dumps({'error': msg}).encode()
+    h.send_response(code); h.send_header('Content-Type', 'application/json'); h.send_header('Content-Length', str(len(body))); h.end_headers(); h.wfile.write(body)
+    return True
+
+def _host(v):
+    v = (v or '').strip().lower()
+    if v.startswith('['): return v[1:v.find(']')] if ']' in v else v
+    return v.rsplit(':', 1)[0] if v.count(':') == 1 else v
+
+def _guard(h, post=False):
+    """True when the request was refused.
+    Without a token, only requests addressed to localhost (or a name in config "hosts") are served, which stops DNS rebinding.
+    A POST from a browser must come from this server's own page, which stops cross-site requests."""
     h._set_cookie = False
-    if not TOKEN: return False
+    if post:
+        origin = h.headers.get('Origin')
+        if h.headers.get('Sec-Fetch-Site') == 'cross-site' or (origin and urllib.parse.urlparse(origin).netloc.lower() != (h.headers.get('Host') or '').lower()):
+            return _refuse(h, 403, 'cross-site request refused')
+    if not TOKEN:
+        return False if _host(h.headers.get('Host')) in LOCAL else _refuse(h, 403, 'unknown host: set a "token" in config.json to serve other names, or list them in "hosts"')
     q = urllib.parse.parse_qs(urllib.parse.urlparse(h.path).query).get('token', [''])[0]
     auth = (h.headers.get('Authorization') or '').removeprefix('Bearer ').strip()
     ck = re.search(r'(?:^|;\s*)xe_token=([^;]+)', h.headers.get('Cookie') or '')
     for given in (q, auth, ck.group(1) if ck else ''):
         if given and hmac.compare_digest(given, TOKEN):
             h._set_cookie = bool(q); return False
-    body = b'{"error": "token required"}'
-    h.send_response(401); h.send_header('Content-Type', 'application/json'); h.send_header('Content-Length', str(len(body))); h.end_headers(); h.wfile.write(body)
-    return True
+    return _refuse(h, 401, 'token required')
 
 API = {
     '/api/status': 'Counts and coverage: posts, labelled, reply threads captured, last build.',
@@ -231,7 +249,7 @@ class H(http.server.BaseHTTPRequestHandler):
             try: self.send(500, json.dumps({'error': traceback.format_exc()[-800:]}).encode())
             except Exception: pass
     def do_POST(self):
-        if _guard(self): return
+        if _guard(self, post=True): return
         u = urllib.parse.urlparse(self.path); path = u.path.rstrip('/')
         try:
             n = int(self.headers.get('Content-Length') or 0); raw = self.rfile.read(n) if n else b''
