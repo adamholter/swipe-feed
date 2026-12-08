@@ -1,0 +1,10 @@
+[Unit]
+Description=X analytics web UI and API
+
+[Service]
+# Edit the path. Install in ~/.config/systemd/user/, then: systemctl --user enable --now x-analytics-server
+ExecStart=/usr/bin/env python3 %h/swipe-feed/analytics/server.py
+Restart=always
+
+[Install]
+WantedBy=default.target

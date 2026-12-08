@@ -1,0 +1,35 @@
+{
+  "handle": "yourhandle",
+  "since": "2026-01-01",
+  "timezone": "America/New_York",
+  "workspace": ".",
+  "port": 7468,
+  "bind": "127.0.0.1",
+  "token": "",
+  "cdp": "http://127.0.0.1:9222",
+
+  "niche": "home cooking: recipes, technique, kitchen gear and food science",
+  "labeler_notes": "",
+  "topics": ["recipes", "technique", "kitchen_gear", "food_science", "budget_meals", "baking", "restaurant_news", "personal"],
+  "subjects": ["a_brand", "a_chef", "a_restaurant", "a_product", "home_cooks", "self"],
+  "keywords": {"gear": ["pan", "skillet", "knife", "oven", "air fryer"]},
+
+  "views_buckets": [2000, 10000, 50000, 100000, 500000, 1000000],
+  "hit_views": 100000,
+  "flop_views": 2000,
+  "mid_views": [10000, 50000],
+  "twin_min_views": 5000,
+  "big_account_followers": 10000,
+  "second_rater_top": 600,
+
+  "llm": {
+    "vision": {"cli": "codex", "model": "", "effort": "low"},
+    "second_rater": {"cli": "claude", "model": "haiku"},
+    "replies": {"cli": "claude", "model": "haiku"},
+    "contrasts": {"cli": "codex", "model": "", "effort": "medium"},
+    "notes": {"cli": "claude", "model": "opus"}
+  },
+
+  "feed_ledger": "~/Library/Logs/swipe-feed/posted-ledger.json",
+  "feed_pieces": "../pieces"
+}

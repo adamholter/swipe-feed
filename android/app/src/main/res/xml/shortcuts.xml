@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Long-press the app icon: opens straight on Analytics. If you change the application id (-PappId), change targetPackage here too. -->
+  <shortcut android:shortcutId="analytics" android:enabled="true" android:icon="@drawable/ic_shortcut_stats" android:shortcutShortLabel="@string/analytics">
+    <intent android:action="com.example.swipefeed.ANALYTICS" android:targetPackage="com.example.swipefeed" android:targetClass="com.example.swipefeed.MainActivity" />
+  </shortcut>
+</shortcuts>

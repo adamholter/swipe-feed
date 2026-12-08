@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' }
+// Your two pages are set at build time, never in the source. Pass them as Gradle properties or environment variables:
+//   ./gradlew assembleDebug -PfeedUrl=https://your-feed.example.com/ -PanalyticsUrl=http://192.168.1.20:7468/ [-PanalyticsToken=...]
+// or FEED_URL / ANALYTICS_URL / ANALYTICS_TOKEN in the environment (scripts/build.sh reads ../.env and analytics/config.json for you).
+def setting = { String prop, String env, String dflt -> (project.findProperty(prop) ?: System.getenv(env) ?: dflt).toString() }
+def feedUrl = setting('feedUrl', 'FEED_URL', 'https://your-feed.example.com/')
+def analyticsUrl = setting('analyticsUrl', 'ANALYTICS_URL', 'http://10.0.2.2:7468/')
+def analyticsToken = setting('analyticsToken', 'ANALYTICS_TOKEN', '')
+def appId = setting('appId', 'APP_ID', 'com.example.swipefeed')
+android {
+  namespace 'com.example.swipefeed'
+  compileSdk 34
+  defaultConfig {
+    applicationId appId; minSdk 30; targetSdk 34; versionCode 1; versionName '1.0'
+    buildConfigField 'String', 'FEED_URL', "\"${feedUrl}\""
+    buildConfigField 'String', 'ANALYTICS_URL', "\"${analyticsUrl}\""
+    buildConfigField 'String', 'ANALYTICS_TOKEN', "\"${analyticsToken}\""
+  }
+  buildFeatures { buildConfig true }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

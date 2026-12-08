@@ -1,0 +1,7 @@
+# Python 3.10+. The server and xe need numpy; building the catalog needs the rest.
+numpy
+scikit-learn
+pillow
+opencv-python-headless
+# Optional: headless screenshots of the UI (demo/screenshots.py)
+# playwright

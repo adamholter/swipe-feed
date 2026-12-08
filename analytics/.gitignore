@@ -1,0 +1,10 @@
+/config.json
+data/
+media/
+raw/
+demo/data/
+demo/media/
+demo/raw/
+__pycache__/
+*.pyc
+node_modules/

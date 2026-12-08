@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Labels new posts every hour with your plan CLIs (codex, claude). They must be signed in for this user. Replace /path/to/swipe-feed, copy to ~/Library/LaunchAgents/ without .example, then: launchctl load ~/Library/LaunchAgents/com.example.x-analytics-label.plist -->
+  <key>Label</key><string>com.example.x-analytics-label</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/bin/env</string><string>python3</string><string>/path/to/swipe-feed/analytics/lib/label_new.py</string></array>
+  <key>WorkingDirectory</key><string>/path/to/swipe-feed/analytics</string>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>StandardOutPath</key><string>/tmp/x-analytics-label.log</string>
+  <key>StandardErrorPath</key><string>/tmp/x-analytics-label.log</string>
+</dict>
+</plist>

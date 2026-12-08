@@ -1,0 +1,9 @@
+[Unit]
+Description=X analytics capture cycle (your signed-in Chrome over CDP), then a rebuild
+
+[Service]
+Type=oneshot
+# Edit the path. Install in ~/.config/systemd/user/, then: systemctl --user enable --now x-analytics-refresh.timer
+ExecStart=/bin/bash %h/swipe-feed/analytics/lib/refresh.sh
+TimeoutStartSec=3h
+Nice=5

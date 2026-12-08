@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""xe: query your X post analytics from a terminal or an agent.
+Same numbers as the web UI (python3 server.py, http://localhost:7468 by default). Output is a compact text table; add --json for JSON.
+With no config.json it reads the synthetic demo in demo/.
+
+  xe status                              coverage and counts
+  xe schema [--grep WORD]                fields you can filter and analyse
+  xe insights                            what is working now vs before, developing posts, fresh insights, the written read
+  xe feed [--kind K] [--limit N]         fresh insights feed, newest first (alias: xe fresh)
+  xe refresh-insights [--force] [--no-llm]   check for fresh insights now (lib/insights_auto.py)
+  xe consensus                           levers that hold up across four tests (start here)
+  xe signals [--scope content|aftermath] every lever vs the metric
+  xe ladder  [--keys a,b]                levers across views buckets
+  xe compare --a FILTER --b FILTER       what group A has that B lacks
+  xe twins   [--min-lift 5]              breakouts beside their most similar flops
+  xe field KEY                           one field in depth
+  xe words                               caption words vs the metric
+  xe posts   [--sort -views] [--cols a,b] [--limit 20]
+  xe post ID                             one post: fields, replies, quotes, similar posts
+  xe sql "select ..."                    read-only SQL on data/x.sqlite
+  xe url ROUTE                           the UI link for a view, e.g. xe url twins --where "media_type=video"
+  xe feedback [--all]                    your corrections to the analytics (applied to every analysis)
+  xe notwins A,B [--note WHY]            mark two posts as not twins (the next closest flop takes the place)
+  xe fix POST --field q_x --value V      correct a judged label;  xe note [POST] --note TEXT  free-text note
+  xe unfeedback ID                       undo a correction
+  xe build                               rebuild the catalog from what is in the workspace (lib/sync.sh)
+  xe label                               label new posts with your plan CLIs (lib/label_new.py)
+  xe config                              show the settings in use
+
+Common flags: --where "field op value;..." (ops >= <= != = > < ~, values a|b)   --metric lift|views|like_rate|...   --limit N
+"""
+import sys, os, json, argparse, urllib.parse
+ROOT = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, f'{ROOT}/lib')
+import config as CF
+
+def table(rows, cols, limit):
+    rows = rows[:limit]
+    if not rows: print('(none)'); return
+    def cell(v):
+        if v is None: return ''
+        if isinstance(v, float): return f'{v:.4g}'
+        if isinstance(v, list): return ','.join(map(str, v))
+        return str(v).replace('\n', ' ')[:90]
+    data = [[cell(r.get(c)) for c in cols] for r in rows]
+    w = [max(len(c), *(len(d[i]) for d in data)) for i, c in enumerate(cols)]
+    print('  '.join(c.ljust(w[i]) for i, c in enumerate(cols)))
+    for d in data: print('  '.join(x.ljust(w[i]) for i, x in enumerate(d)))
+
+def feed_print(items):
+    if not items: print('(none)'); return
+    for it in items:
+        ids = it.get('post_ids') or it.get('ids') or ([it['post_id']] if it.get('post_id') else [])
+        print(f"- {str(it.get('at') or it.get('ts') or '')[:16]}  [{it.get('kind', '')}] {it.get('title', '')}" + (f"  ({it['metric']})" if it.get('metric') else ''))
+        if it.get('body'): print(f"  {str(it['body']).replace(chr(10), ' ')[:400]}")
+        if ids: print('  posts: ' + ' '.join(map(str, ids[:8])))
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help', 'help'): print(__doc__); return
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument('cmd'); ap.add_argument('arg', nargs='?')
+    for f, d in (('--where', ''), ('--metric', 'lift'), ('--scope', 'content'), ('--a', ''), ('--b', ''), ('--sort', '-views'), ('--cols', ''), ('--keys', ''), ('--grep', '')):
+        ap.add_argument(f, default=d)
+    ap.add_argument('--limit', type=int, default=25); ap.add_argument('--min-lift', type=float, default=5); ap.add_argument('--json', action='store_true')
+    ap.add_argument('--kind', default=''); ap.add_argument('--note', default=''); ap.add_argument('--field', default=''); ap.add_argument('--value', default=''); ap.add_argument('--all', action='store_true'); ap.add_argument('--force', action='store_true'); ap.add_argument('--no-llm', action='store_true')
+    a = ap.parse_args()
+    if a.cmd == 'config':
+        return print(json.dumps(dict(CF.C, config_file=os.environ.get('XE_CONFIG') or (f'{ROOT}/config.json' if not CF.DEMO else None)), indent=1))
+    if a.cmd in ('build', 'label'):
+        import subprocess
+        cmd = ['bash', f'{ROOT}/lib/sync.sh'] if a.cmd == 'build' else [sys.executable, f'{ROOT}/lib/label_new.py']
+        sys.exit(subprocess.call(cmd, cwd=ROOT))
+    if a.cmd == 'refresh-insights':
+        import subprocess
+        sys.exit(subprocess.call([sys.executable, f'{ROOT}/lib/insights_auto.py'] + (['--force'] if a.force else []) + (['--no-llm'] if a.no_llm else []), cwd=ROOT))
+    if a.cmd in ('feedback', 'notwins', 'fix', 'note', 'unfeedback'):
+        CF.ensure_demo()
+        import feedback as FB
+        try:
+            if a.cmd == 'feedback':
+                its = list(reversed(FB.items(active_only=not a.all)))
+                if a.json: return print(json.dumps(its))
+                if not its: return print('(no feedback yet)')
+                for i in its:
+                    print(f"- {i['id']}  {i['at'][:16]}  [{i['kind']}] {json.dumps(i['target'])} {i['verdict']}" + (f"  note: {i['note']}" if i.get('note') else '') + (f"  (undone {i['undone_at'][:16]})" if i.get('undone_at') else ''))
+                return
+            if a.cmd == 'notwins':
+                x, _, y = (a.arg or '').partition(','); it = FB.add('twin', {'a': x.strip(), 'b': y.strip()}, 'not_twins', a.note)
+            elif a.cmd == 'fix': it = FB.add('label', {'post': a.arg or '', 'field': a.field}, a.value, a.note)
+            elif a.cmd == 'note': it = FB.add('note', {'post': a.arg} if a.arg else {'page': 'general'}, '', a.note)
+            else: it = FB.undo(a.arg or '')
+        except (ValueError, LookupError) as e: sys.exit(f'error: {e}')
+        return print(json.dumps(it) if a.json else f"saved {it['id']}: [{it['kind']}] {json.dumps(it['target'])} {it['verdict']}" + (' (undone)' if it.get('undone_at') else '') + '. The page picks it up within seconds.')
+    CF.ensure_demo()
+    import stats as S
+    try: rows = S.select(a.where)
+    except ValueError as e: sys.exit(f'error: {e}')
+    out = lambda d: print(json.dumps(d, default=str))
+    c = a.cmd
+    if c == 'status': d = S.status(); out(d) if a.json else print('\n'.join(f'{k}: {v}' for k, v in d.items()))
+    elif c == 'schema':
+        d = S.schema()
+        if a.json: return out(d)
+        fs = [dict(v, key=k, values='|'.join(v['values'] or [])[:70]) for k, v in d['fields'].items() if a.grep.lower() in (k + v['label'] + v['group'] + v['desc']).lower()]
+        table(fs, ['key', 'label', 'type', 'group', 'n', 'values'], 10**6); print(f'\nmetrics: {", ".join(d["metrics"])}\nbuckets: {", ".join(d["buckets"])}')
+    elif c == 'insights':
+        import insights as I
+        d = I.insights(rows if a.where else None)
+        if a.json: return out(d)
+        if d.get('thin'): return print('Not enough posts in this selection for a recent-vs-before read.')
+        w = d['windows']; p = d['pulse']; f = lambda x: '' if x is None else f'{x:.2f}x'
+        print(f"recent {w['recent_from']} to {w['recent_to']} ({w['recent_n']} posts) vs the {w['before_days']} days before ({w['before_n']}). Posts under {w['mature_h']}h old are left out.")
+        print(f"last 14 days vs the 14 before: posts/day {p['now']['per_day']} vs {p['before']['per_day']}, median views {p['now']['median']} vs {p['before']['median']}, breakouts {p['now']['breakouts']} vs {p['before']['breakouts']}, net follows {p['now']['follows']} vs {p['before']['follows']}")
+        n = (d.get('notes') or {})
+        if n.get('headline'): print(f"\nread ({n.get('at', '')[:10]}): {n['headline']}")
+        for side, t in (('up', 'WORKING NOW (lift with vs without)'), ('down', 'NOT WORKING NOW')):
+            print('\n' + t); table([dict(r, lift=f"{f(r['with'])} vs {f(r['without'])}", breakout=f"{r['hit']:.0%} vs {r['hit_other']:.0%}") for r in d['working'][side]], ['label', 'n', 'lift', 'breakout', 'history', 'key'], a.limit)
+        for side, t in (('up', 'RESULTS IMPROVED (lift now, was)'), ('down', 'RESULTS FADED')):
+            print('\n' + t); table([dict(r, now=f(r['now']), was=f(r['before'])) for r in d['shifts'][side]], ['label', 'n', 'now', 'was', 'key'], a.limit)
+        for g, t in (('watch', 'MIX TO WATCH (share now, before)'), ('good', 'MIX MOVING THE RIGHT WAY')):
+            print('\n' + t); table(d['mix'][g], ['label', 'now', 'before', 'verdict', 'key'], a.limit)
+        mv = (d.get('fresh_watch') or {}).get('movers') or []
+        if mv:
+            print('\nDEVELOPING NOW (last 48h)')
+            table([dict(m, age=m.get('age') or m.get('age_h') or m.get('hours'), lift=m.get('lift') or m.get('lift_now')) for m in mv], ['id', 'age', 'views', 'lift', 'status', 'text'], a.limit)
+        fd = ((d.get('feed') or {}).get('items') or [])[:5]
+        if fd: print('\nFRESH INSIGHTS'); feed_print(fd)
+    elif c in ('feed', 'fresh'):
+        import insights as I
+        f = getattr(I, 'feed', None)
+        if not f: sys.exit('error: lib/insights.py has no feed() yet')
+        d = f(limit=a.limit, kind=a.kind or None)
+        if a.json: return out(d)
+        print(f"fresh insights: updated {d.get('updated_at') or '?'}, checked {d.get('last_checked') or '?'}, last model read {d.get('last_model_at') or 'never'}")
+        feed_print(d.get('items') or [])
+    elif c == 'consensus':
+        d = S.consensus(rows, a.metric)
+        if a.json: return out(d)
+        print(f'{len(rows)} posts. dir + = more in breakouts. tests: twins / ladder / lift / top_vs_mid effects.')
+        table([dict(r, dir='+' if r['dir'] > 0 else '-', tests=' '.join(f'{v:+.2f}' if v is not None else '  . ' for v in r['tests'].values())) for r in d],
+              ['dir', 'agree', 'label', 'breakout', 'twin', 'tests', 'key'], a.limit)
+    elif c == 'signals':
+        d = S.signals(rows, a.metric, a.scope)
+        out(d) if a.json else (print(f'{len(rows)} posts, metric {a.metric}. hi/lo = median {a.metric} with/without (or top/bottom third).'), table(d, ['r', 'n', 'label', 'hi', 'lo', 'key'], a.limit))
+    elif c == 'ladder':
+        d = S.ladder(rows, a.keys.split(',') if a.keys else None, a.scope, a.limit)
+        if a.json: return out(d)
+        print('buckets: ' + '  '.join(f'{b} (n {n})' for b, n in zip(d['buckets'], d['counts'])))
+        table([dict(r, **{b: c['v'] for b, c in zip(d['buckets'], r['cells'])}) for r in d['rows']], ['trend', 'label'] + d['buckets'], a.limit)
+    elif c == 'compare':
+        A = [r for r in rows if all(S._pass(r, *x) for x in S.parse_filter(a.a))]; B = [r for r in rows if all(S._pass(r, *x) for x in S.parse_filter(a.b))]
+        d = S.compare(A, B, a.scope)
+        out({'na': len(A), 'nb': len(B), 'rows': d}) if a.json else (print(f'A {len(A)} posts, B {len(B)} posts. effect + = more in A.'), table(d, ['effect', 'label', 'a', 'b', 'key'], a.limit))
+    elif c == 'twins':
+        d = S.twins(rows, a.min_lift, a.limit); d.pop('all', None)
+        if a.json: return out(d)
+        print(f'{d["n_pairs"]} pairs (breakout lift >= {a.min_lift}). effect + = breakouts have more.\n'); table(d['signals'], ['effect', 'n', 'label', 'a', 'b', 'key'], a.limit)
+        print('\npairs:')
+        for p in d['pairs'][:a.limit]:
+            print(f'- {p["top"]["views"]:>9,} {p["top"]["id"]} {p["top"]["text"][:70]!r}\n  {p["twin"]["views"]:>9,} {p["twin"]["id"]} {p["twin"]["text"][:70]!r}' + (f'\n  note: {p["note"][:400]}' if p.get('note') else ''))
+    elif c == 'field':
+        if not a.arg or a.arg not in S.D.fields: sys.exit('error: xe field KEY (see xe schema)')
+        d = S.field(rows, a.arg, a.metric)
+        if a.json: return out(d)
+        print(f'{d["label"]} ({d["key"]}, {d["type"]}, {d["group"]}): {d["n"]} of {d["of"]} posts' + (f', r {d["r"]}' if d.get('r') is not None else '') + (f'\n{d["desc"]}' if d.get('desc') else ''))
+        rs = d.get('values') or [dict(b, value=f'{b["lo"]} to {b["hi"]}') for b in d.get('bins', [])]
+        table([dict(r, top_ids=' '.join(t['id'] for t in r['top'][:3])) for r in rs], ['value', 'n', 'metric', 'views', 'hit', 'flop', 'top_ids'], 10**6)
+        print(f'\nmetric = median {a.metric}; hit = share at 100k+; flop = share under 2k')
+    elif c == 'words':
+        d = S.words(rows, a.metric); out(d) if a.json else (print('best'), table(d['best'], ['term', 'n', 'with', 'without', 'hits'], a.limit), print('\nworst'), table(d['worst'], ['term', 'n', 'with', 'without', 'hits'], a.limit))
+    elif c == 'posts':
+        sk = a.sort.lstrip('-'); have = sorted([r for r in rows if r.get(sk) is not None], key=lambda r: r[sk], reverse=a.sort.startswith('-'))
+        cols = ['id', 'date_local', 'views', 'lift', 'media_type'] + [x for x in a.cols.split(',') if x] + ['text']
+        out([{k: r.get(k) for k in cols} for r in have[:a.limit]]) if a.json else (print(f'{len(rows)} posts match'), table(have, cols, a.limit))
+    elif c == 'post':
+        d = S.post(a.arg or '')
+        if not d: sys.exit('error: no such post')
+        if a.json: return out(d)
+        p = d['post']; print(f'{p["url"]}\n{p["ts"]}  views {p["views"]:,}  lift {d["row"].get("lift")}  likes {p["likes"]}  reposts {p["reposts"]}  quotes {p["quotes"]}  replies {p["replies"]}  bookmarks {p["bookmarks"]}\n\n{p["text"]}\n')
+        print('media files: ' + (', '.join(f'{CF.MEDIA}/{p["id"]}/{f}' for f in d['files']) or 'none'))
+        for g, fs in d['groups'].items(): print(f'\n[{g}]\n' + '\n'.join(f'  {k} = {v}' for k, _, v in fs))
+        for k, v in d['notes'].items(): print(f'\n[twin note {k}]\n{v}')
+        print(f'\n[replies captured: {len(d["conversation"])}]')
+        for r in sorted(d['conversation'], key=lambda r: -(r['views'] or 0))[:a.limit]: print(f'  @{r["handle"]} ({r["views"]} views, {r["kind"] or "unlabelled"}): {r["text"][:160]!r}')
+        print('\n[similar] ' + ' '.join(f'{s["twin"]["id"]}({s["twin"]["views"]})' for s in d['similar']))
+    elif c == 'sql':
+        import sqlite3; db = sqlite3.connect(f'file:{CF.DATA}/x.sqlite?mode=ro', uri=True); cur = db.execute(a.arg)
+        cols = [x[0] for x in cur.description]; rs = [dict(zip(cols, r)) for r in cur.fetchmany(a.limit if a.limit != 25 else 200)]
+        out(rs) if a.json else table(rs, cols, 10**6)
+    elif c == 'url':
+        q = {k: v for k, v in (('where', a.where), ('metric', a.metric if a.metric != 'lift' else ''), ('a', a.a), ('b', a.b)) if v}
+        print(f'http://localhost:{CF.PORT}/#/{a.arg or "insights"}' + ('?' + urllib.parse.urlencode(q) if q else ''))
+    else: sys.exit(f'unknown command {c!r}\n{__doc__}')
+
+if __name__ == '__main__': main()

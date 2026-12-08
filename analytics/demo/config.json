@@ -1,0 +1,10 @@
+{
+  "handle": "yourhandle",
+  "since": "2026-08-01",
+  "timezone": "America/New_York",
+  "niche": "home cooking: recipes, technique, kitchen gear and food science",
+  "topics": ["recipes", "technique", "kitchen_gear", "food_science", "budget_meals", "baking", "restaurant_news", "personal"],
+  "subjects": ["a_brand", "a_chef", "a_restaurant", "a_product", "home_cooks", "self"],
+  "keywords": {"gear": ["pan", "skillet", "knife", "oven", "air fryer", "blender", "dutch oven"]},
+  "second_rater_top": 120
+}

@@ -17,13 +17,20 @@ Posts you choose are spaced out by default: each waits until 30 minutes after yo
 New drafts appear in the open app within about 3 seconds, with no reload. The app posts nothing itself: an always-on agent on your Mac does that, and only after you swipe.
 
 ```
- Phone app  <-->  Worker + D1 + R2  <-->  Agent on your Mac  --webhook-->  T3 Code thread
-                                               |                               |
-                                         Codex + Chrome                 makes drafts, runs
-                                         posts to X, LinkedIn           feed publish and ack.mjs
+ your content pipeline ──> pieces/NNN/meta.json + media
+                                   │  feed publish
+                                   ▼
+ Phone app  <──>  Worker + D1 + R2  <──>  Agent on your Mac  ──webhook──>  T3 Code thread
+ (web or Android)                              │                       makes drafts, runs
+                                         Codex + Chrome                feed publish and ack.mjs
+                                         posts to X, LinkedIn
+                                               │  posted ledger
+                                               ▼
+ X Analytics  <── capture from your Chrome, labels from Codex or Claude Code
+ (web, xe, MCP)    tells you what your breakouts do that their twins don't
 ```
 
-This repo has the interface and the T3 Code connection. It doesn't include any idea or content pipeline: you bring your own, and anything that produces a media file and a `meta.json` works. `skills/what-works-on-x` is a general starting point.
+This repo has the interface, the T3 Code connection, an analytics app for your own X posts, and an Android wrapper. It doesn't include any idea or content pipeline: you bring your own, and anything that produces a media file and a `meta.json` works. `skills/what-works-on-x` is a general starting point.
 
 ## Setup
 
@@ -86,6 +93,31 @@ node agent/feed.mjs thread get launch-thread     # prints it back, with any edit
 
 `put` with the same id replaces a thread that is still a draft. A part naming a draft that isn't in the app yet is left out and reported. Threads don't carry quotes.
 
+## Analytics
+
+[analytics/](analytics) shows what your breakouts do that their most similar flops don't, what is working in the last two weeks, and which posts came from the swipe feed. It runs on made-up demo data right after cloning:
+
+```
+cd analytics && pip install -r requirements.txt
+python3 server.py      # http://localhost:7468
+./xe insights          # the same numbers in a terminal
+```
+
+![Analytics on a phone and a desktop](docs/images/analytics-twins-desktop.png)
+
+To use your own account, copy `analytics/config.example.json` to `analytics/config.json` and set your handle, topics and subjects. Model labels run on Codex or Claude Code, billed to your plan, not an API key. [analytics/README.md](analytics/README.md) has the rest. Agents can use [skills/x-analytics](skills/x-analytics/SKILL.md) or the MCP server.
+
+## Android app
+
+[android/](android) is a small app that opens your feed full screen, with a long-press shortcut to the analytics. It has no URLs or keys built in: you give them at build time.
+
+```
+FEED_URL=https://your-feed.example.com/ ANALYTICS_URL=http://192.168.1.20:7468/ android/scripts/build.sh
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+It needs JDK 17 and the Android SDK (`ANDROID_HOME`). `FEED_URL` falls back to the one in `.env`, and the analytics token falls back to the one in `analytics/config.json`. Set `APP_ID` to give it your own package name.
+
 ## Tests
 
 ```
@@ -103,3 +135,4 @@ The tests use made-up data, open no window and post nothing.
 - [T3 Code connection](docs/t3-code.md): the webhook task and its prompt
 - [Posting agents](docs/posting-agents.md): the prompts and hard-won safety rules
 - [Hosting](docs/hosting.md): ChatGPT Sites or Cloudflare, and auth
+- [Analytics](analytics/README.md): capture, labels, config, the `xe` command and MCP

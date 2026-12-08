@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <!-- The analytics server speaks plain http on your own network (or the emulator's 10.0.2.2), so http is allowed.
+       If both pages are https (for example the analytics server behind Tailscale serve or a reverse proxy), set this to false. -->
+  <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

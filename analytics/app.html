@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>X Analytics</title>
+<script>(function(){var t;try{t=localStorage.getItem('xe-theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark')})()</script>
+<link rel="preload" href="/static/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/phosphor.css">
+<link rel="stylesheet" href="/static/app.css">
+</head><body>
+<div id="app">
+  <aside id="side">
+    <div class="brand"><i class="ph ph-chart-scatter"></i>X Analytics</div>
+    <button class="kbtn" id="kbtn"><i class="ph ph-magnifying-glass"></i>Search<kbd>⌘K</kbd></button>
+    <nav class="nav"></nav>
+    <div class="side-foot">
+      <div class="side-view">
+        <button class="btn" id="metric" aria-label="Metric"><i class="ph ph-target"></i><b style="font-weight:500"></b><i class="ph ph-caret-down"></i></button>
+        <button class="iconbtn" id="apibtn" title="Copy this view as an API call" aria-label="Copy this view as an API call"><i class="ph ph-code"></i></button>
+        <span class="spacer"></span>
+        <button class="iconbtn" id="theme" title="Switch theme" aria-label="Switch theme"><i class="ph ph-circle-half"></i></button>
+      </div>
+      <div class="cov" id="cov"></div>
+    </div>
+  </aside>
+  <div id="main">
+    <header id="top">
+      <div class="top-row">
+        <h1 id="title"></h1>
+        <nav id="tabs" aria-label="Pages"></nav>
+        <span class="spacer"></span>
+        <button class="btn" id="addf"><i class="ph ph-funnel-simple"></i>Filter</button>
+        <button class="iconbtn" id="menu" aria-label="More"><i class="ph ph-dots-three"></i></button>
+      </div>
+      <div class="chips" id="chips"></div>
+    </header>
+    <main id="page"></main>
+  </div>
+</div>
+<div id="scrim"></div>
+<aside id="drawer" aria-label="Post"></aside>
+<div id="palette" class="pop"><input class="search" placeholder="Jump to a page, view, field or post" aria-label="Search"><div class="list"></div></div>
+<div id="tip"></div>
+<div id="excard"></div>
+<script defer src="/static/d3.min.js"></script>
+<script defer src="/static/app.js"></script>
+</body></html>
